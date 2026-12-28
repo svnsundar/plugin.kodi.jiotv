@@ -148,7 +148,15 @@ def probe_and_log_audio_streams(channel_id, channel_name, uri, manifest_type, ma
 def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=None, end=None, languageId=None, is_extra=None, utc=None, utcend=None, **kwargs):
     channel_id = str(channel_id)
     Script.log(f"[VOD-DEBUG] PLAY function called with: channel_id={channel_id}, showtime={showtime}, srno={srno}, programId={programId}, begin={begin}, end={end}, is_extra={is_extra}, utc={utc}, utcend={utcend}, kwargs={kwargs}", lvl=Script.INFO)
-    
+
+    # Optional user-defined geo/region headers (e.g. X-Forwarded-For) appended to
+    # every stream URL formed by this resolver — live, catchup, Zee and extra
+    # channels alike. Empty dict when the feature is disabled, so it is a no-op
+    # by default.
+    geo_headers = getGeoHeaders()
+    if geo_headers:
+        Script.log(f"[GEO] Appending {len(geo_headers)} geo header(s) to stream request: {list(geo_headers.keys())}", lvl=Script.INFO)
+
     if is_extra == "true" or is_extra is True:
         from resources.lib.utils import getExtraChannels
         extra_channels = getExtraChannels()
@@ -191,6 +199,9 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
         
         # Load custom headers
         custom_headers = chan_data.get("headers", {})
+        if geo_headers:
+            custom_headers = dict(custom_headers)
+            custom_headers.update(geo_headers)
         if custom_headers:
             props["inputstream.adaptive.stream_headers"] = urlencode(custom_headers)
             props["inputstream.adaptive.manifest_headers"] = urlencode(custom_headers)
@@ -223,13 +234,6 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
             return
 
         channel_id_str = str(channel_id)
-
-        # Optional user-defined geo/region headers appended during live TV stream
-        # URL creation (e.g. X-Forwarded-For for geo-restriction bypass). Empty
-        # dict when the feature is disabled, so it is a no-op by default.
-        geo_headers = getGeoHeaders()
-        if geo_headers:
-            Script.log(f"[GEO] Appending {len(geo_headers)} geo header(s) to live TV stream request: {list(geo_headers.keys())}", lvl=Script.INFO)
 
         now_utc = datetime.now(timezone.utc)
         ist_tz = timezone(timedelta(hours=5, minutes=30))
@@ -365,6 +369,8 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
 
             cook = zeeCookie(zee_channelid)
             headerszee = getZeeHeaders(host)
+            if geo_headers:
+                headerszee.update(geo_headers)
             base_url = zee_channels[channel_id]
             onlyUrl = f"{base_url}{cook}"
             url = onlyUrl

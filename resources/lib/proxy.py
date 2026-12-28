@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse, unquote
 from xbmcvfs import translatePath
 import xbmcaddon
 import xml.etree.ElementTree as ET
-from resources.lib.utils import login, sendOTPV2, get_session
+from resources.lib.utils import login, sendOTPV2, get_session, getGeoHeaders
 
 # codequick imports
 from codequick import Script
@@ -138,6 +138,11 @@ class JioTVProxy(SimpleHTTPRequestHandler):
                     headers["Cookie"] = cookie
                 elif self.headers.get("Cookie"):
                     headers["Cookie"] = self.headers.get("Cookie")
+
+                # Append optional geo/region headers to the proxied manifest fetch.
+                geo_headers = getGeoHeaders()
+                if geo_headers:
+                    headers.update(geo_headers)
 
                 session = get_session()
                 resp = session.get(cdn_url, headers=headers, timeout=(10, 15))

@@ -423,6 +423,35 @@ def getHeaders():
         return db.get("headers", False)
 
 
+def getGeoHeaders():
+    """Return optional user-defined geo/region headers for live TV stream URL creation.
+
+    Controlled by the 'geo_headers_enabled' toggle and the 'geo_headers' string
+    setting. Headers are entered in URL-query format, e.g.
+        X-Forwarded-For=1.2.3.4&x-latitude=19.07&x-longitude=72.87
+    Returns an empty dict when the feature is disabled, unset, or unparseable,
+    so callers can always safely do ``headers.update(getGeoHeaders())`` without
+    changing default behaviour.
+    """
+    try:
+        if not Settings.get_boolean("geo_headers_enabled"):
+            return {}
+        raw = (Settings.get_string("geo_headers") or "").strip()
+        if not raw:
+            return {}
+        from urllib.parse import parse_qsl
+        geo = {}
+        for k, v in parse_qsl(raw, keep_blank_values=False):
+            k = k.strip()
+            v = v.strip()
+            if k and v:
+                geo[k] = v
+        return geo
+    except Exception as e:
+        Script.log(f"[GEO] Failed to parse geo headers: {e}", lvl=Script.WARNING)
+        return {}
+
+
 def getCachedChannels():
     CACHE_VERSION = "v3.1_hybrid_v3"  # Bump this to force re-fetch
     with PersistentDict("localdb") as db:

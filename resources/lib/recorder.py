@@ -47,6 +47,7 @@ from resources.lib.utils import (
     get_local_ip,
     getSonyHeaders,
     getZeeHeaders,
+    getGeoHeaders,
     zeeCookie,
     quality_to_enum,
     _setup,
@@ -163,6 +164,12 @@ def _build_ffmpeg_cmd(stream_url, output_file, channel_id, showtime, srno, heade
     else:
         api_headers = headers
 
+    # Append optional geo/region headers so ffmpeg pulls the stream with the
+    # same geo headers used during playback.
+    geo_headers = getGeoHeaders()
+    if geo_headers and isinstance(api_headers, dict):
+        api_headers.update(geo_headers)
+
     ffmpeg_headers = ""
     for hk, hv in api_headers.items():
         if hv and isinstance(hv, str):
@@ -249,6 +256,10 @@ def get_stream_url_for_recording(channel_id, showtime=None, srno=None, programId
     # Reuse the same logic as play function but return URL instead of playing
     headerssony = getSonyHeaders()
     sony_headers = getSonyHeaders()
+    # Optional user-defined geo/region headers appended to the recording stream URL.
+    geo_headers = getGeoHeaders()
+    if geo_headers:
+        Script.log(f"[GEO] Appending {len(geo_headers)} geo header(s) to recording stream request: {list(geo_headers.keys())}", lvl=Script.INFO)
     try:
         is_helper = inputstreamhelper.Helper("mpd", drm="com.widevine.alpha")
         hasIs = is_helper.check_inputstream()
@@ -318,6 +329,8 @@ def get_stream_url_for_recording(channel_id, showtime=None, srno=None, programId
             cook = zeeCookie(zee_channelid)
             headerszee = getZeeHeaders(host)
             headerszee.pop("Host", None)
+            if geo_headers:
+                headerszee.update(geo_headers)
             base_url = zee_channels[channel_id_str]
             onlyUrl = f"{base_url}{cook}"
             return onlyUrl, headerszee
@@ -336,6 +349,11 @@ def get_stream_url_for_recording(channel_id, showtime=None, srno=None, programId
                 Script.log(f"[RECORDING] Error fetching language ID: {e}", lvl=Script.ERROR)
 
             sony_headers = getSonyHeaders(channel_id=str(channel_id), languageId=langId)
+
+            # Append geo headers to the geturl API request and, via the copy
+            # below, the manifest fetch and the headers returned for ffmpeg.
+            if geo_headers:
+                sony_headers.update(geo_headers)
 
             api_data = f"stream_type={rjson['stream_type']}&channel_id={str(channel_id)}"
 
@@ -1223,7 +1241,11 @@ def get_widevine_license_info(channel_id, showtime=None, srno=None, programId=No
             "user-agent": "okhttp/4.2.2",
             "content-type": "application/dash+xml",
         })
-        
+
+        geo_headers = getGeoHeaders()
+        if geo_headers:
+            mpd_headers.update(geo_headers)
+
         mpd_res = urlquick.get(stream_url, headers=mpd_headers, verify=False, max_age=-1)
         mpd_content = mpd_res.text
         
@@ -1265,7 +1287,10 @@ def get_widevine_license_info(channel_id, showtime=None, srno=None, programId=No
             "Accesstoken": headers.get("Accesstoken", ""),
             "cookie": headers.get("cookie", ""),
         })
-        
+
+        if geo_headers:
+            license_headers.update(geo_headers)
+
         Script.log(f"[WIDEVINE] License URL: {license_url}", lvl=Script.INFO)
         Script.log(f"[WIDEVINE] License headers prepared", lvl=Script.DEBUG)
         

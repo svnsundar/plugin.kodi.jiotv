@@ -66,6 +66,24 @@
 					<default>false</default>
 					<control type="toggle"></control>
 				</setting>
+				<setting help="33079" id="geo_headers_enabled" label="33078" type="boolean">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"></control>
+				</setting>
+				<setting help="33081" id="geo_headers" label="33080" type="string">
+					<level>0</level>
+					<default></default>
+					<constraints>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control format="string" type="edit">
+						<heading>33080</heading>
+					</control>
+					<dependencies>
+						<dependency setting="geo_headers_enabled" type="enable">true</dependency>
+					</dependencies>
+				</setting>
 				<setting help="" id="usempd" label="33006" type="boolean">
 					<level>0</level>
 					<default>false</default>

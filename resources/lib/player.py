@@ -21,6 +21,7 @@ from resources.lib.utils import (
     isLoggedIn,
     getSonyHeaders,
     getZeeHeaders,
+    getGeoHeaders,
     zeeCookie,
     quality_to_enum,
     getCachedChannels,
@@ -147,7 +148,15 @@ def probe_and_log_audio_streams(channel_id, channel_name, uri, manifest_type, ma
 def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=None, end=None, languageId=None, is_extra=None, utc=None, utcend=None, **kwargs):
     channel_id = str(channel_id)
     Script.log(f"[VOD-DEBUG] PLAY function called with: channel_id={channel_id}, showtime={showtime}, srno={srno}, programId={programId}, begin={begin}, end={end}, is_extra={is_extra}, utc={utc}, utcend={utcend}, kwargs={kwargs}", lvl=Script.INFO)
-    
+
+    # Optional user-defined geo/region headers (e.g. X-Forwarded-For) appended to
+    # every stream URL formed by this resolver — live, catchup, Zee and extra
+    # channels alike. Empty dict when the feature is disabled, so it is a no-op
+    # by default.
+    geo_headers = getGeoHeaders()
+    if geo_headers:
+        Script.log(f"[GEO] Appending {len(geo_headers)} geo header(s) to stream request: {list(geo_headers.keys())}", lvl=Script.INFO)
+
     if is_extra == "true" or is_extra is True:
         from resources.lib.utils import getExtraChannels
         extra_channels = getExtraChannels()
@@ -190,6 +199,9 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
         
         # Load custom headers
         custom_headers = chan_data.get("headers", {})
+        if geo_headers:
+            custom_headers = dict(custom_headers)
+            custom_headers.update(geo_headers)
         if custom_headers:
             props["inputstream.adaptive.stream_headers"] = urlencode(custom_headers)
             props["inputstream.adaptive.manifest_headers"] = urlencode(custom_headers)
@@ -318,6 +330,11 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
             headers["channelid"] = str(channel_id)
             headers["srno"] = str(uuid4())
 
+        # Append optional geo headers to the base stream headers (HLS playback
+        # headers and the DRM license headers are derived from this dict).
+        if geo_headers:
+            headers.update(geo_headers)
+
         zee_channels = {
             "5016": "https://z5ak-cmaflive.zee5.com/cmaf/live/2105525/ZeeAnmolCinemaELE/master.m3u8",
             "5017": "https://z5ak-cmaflive.zee5.com/cmaf/live/2105527/ZeeActionELE/master.m3u8",
@@ -352,6 +369,8 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
 
             cook = zeeCookie(zee_channelid)
             headerszee = getZeeHeaders(host)
+            if geo_headers:
+                headerszee.update(geo_headers)
             base_url = zee_channels[channel_id]
             onlyUrl = f"{base_url}{cook}"
             url = onlyUrl
@@ -371,7 +390,11 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
                     Script.log(f"Error fetching language ID: {e}", lvl=Script.ERROR)
 
             sony_headers = getSonyHeaders(channel_id=chan, languageId=langId)
-            
+
+            # Append geo headers to the geturl API request that creates the stream URL.
+            if geo_headers:
+                sony_headers.update(geo_headers)
+
             api_params = {
                 "stream_type": rjson['stream_type'],
                 "channel_id": chan
@@ -553,9 +576,12 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
 
                 # Fetch cookies directly on the main thread using GET stream=True.
                 # This is highly robust, prevents race conditions, and works across all CDNs.
+                mpd_fetch_headers = {"User-Agent": "plaYtv/7.1.5 (Linux;Android 9) ExoPlayerLib/2.11.7"}
+                if geo_headers:
+                    mpd_fetch_headers.update(geo_headers)
                 mpd_resp = get_session().get(
                     uriToUse,
-                    headers={"User-Agent": "plaYtv/7.1.5 (Linux;Android 9) ExoPlayerLib/2.11.7"},
+                    headers=mpd_fetch_headers,
                     timeout=(10, 15),
                     stream=True,
                     allow_redirects=True
@@ -626,6 +652,8 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
                 "content-type": "application/vnd.apple.mpegurl",
                 "Accesstoken": sony_headers.get("Accesstoken", ""),
             }
+            if geo_headers:
+                m3u8Headers.update(geo_headers)
 
         if not isMpd and not qltyopt == "Manual":
 
@@ -739,7 +767,9 @@ def play(plugin, channel_id, showtime=None, srno=None, programId=None, begin=Non
             elif "__hdnea__" in uriToUse:
                 token = "__hdnea__" + uriToUse.split("__hdnea__")[-1]
                 stream_headers["Cookie"] = token
-            
+            if geo_headers:
+                stream_headers.update(geo_headers)
+
             # Set mimetype property to bypass CCurlFile::Stat metadata/size sniff checks
             props["mimetype"] = "application/dash+xml"
             
